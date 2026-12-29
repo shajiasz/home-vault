@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home Vault 物品收纳 · 到期提醒</title>
 <meta name="description" content="记下东西放哪、什么时候到期。单文件本地应用，数据只存你的浏览器。">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0e7c66">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Home Vault">
 <style>
   :root { color-scheme: light dark; --accent: #0e7c66; --warn: #d97706; --bad: #dc2626; }
   * { box-sizing: border-box; }
@@ -88,6 +94,9 @@
   </div>
 
   <div class="row">
+    <button id="installBtn" class="primary" hidden>📱 安装到桌面</button>
+    <button id="icsBtn">📅 导出日历提醒 (.ics)</button>
+    <button id="notifyBtn">🔔 开启到期通知</button>
     <button id="exportBtn">⬇ 导出备份 (JSON)</button>
     <button id="importBtn">⬆ 导入备份</button>
     <input id="importFile" type="file" accept=".json,application/json" hidden>
@@ -95,6 +104,8 @@
 </div>
 <footer>
   数据只存在你这台设备的浏览器里，不上传、不注册。换设备前请先导出备份。<br>
+  安装到桌面：安卓 Chrome 点「安装到桌面」；iPhone Safari 点分享 →「添加到主屏幕」。<br>
+  想要到期主动提醒：导出 .ics 导入手机日历，日历会在到期前 7 天和 1 天提醒你。<br>
   Single-file local app. Your data never leaves this browser.
 </footer>
 
@@ -247,6 +258,97 @@ $("importFile").onchange = async e => {
 };
 ["search", "filterCat", "sortBy"].forEach(id => $(id).oninput = render);
 render();
+
+// ---- PWA: install + offline ----
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  installPrompt = e;
+  $("installBtn").hidden = false;
+});
+$("installBtn").onclick = async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  $("installBtn").hidden = true;
+};
+
+// ---- Calendar reminders (.ics) ----
+function icsEscape(t) {
+  return String(t ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;")
+    .replace(/,/g, "\\,").replace(/\n/g, "\\n");
+}
+$("icsBtn").onclick = () => {
+  const dated = items.filter(it => it.date);
+  if (!dated.length) {
+    $("formHint").textContent = "没有带到期日的物品，先添加带到期日的物品";
+    return;
+  }
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+  const events = dated.map(it => {
+    const day = it.date.replace(/-/g, "");
+    const desc = [it.cat, it.place && "位置：" + it.place, it.qty, it.note]
+      .filter(Boolean).join("；");
+    return ["BEGIN:VEVENT",
+      "UID:" + it.id + "@home-vault",
+      "DTSTAMP:" + stamp,
+      "DTSTART;VALUE=DATE:" + day,
+      "SUMMARY:到期提醒：" + icsEscape(it.name),
+      "DESCRIPTION:" + icsEscape(desc),
+      "BEGIN:VALARM", "ACTION:DISPLAY",
+      "DESCRIPTION:" + icsEscape(it.name + " 7 天后到期"),
+      "TRIGGER:-P7D", "END:VALARM",
+      "BEGIN:VALARM", "ACTION:DISPLAY",
+      "DESCRIPTION:" + icsEscape(it.name + " 明天到期"),
+      "TRIGGER:-P1D", "END:VALARM",
+      "END:VEVENT"].join("\r\n");
+  });
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0",
+    "PRODID:-//Home Vault//Expiry Reminders//CN",
+    ...events, "END:VCALENDAR"].join("\r\n");
+  const blob = new Blob([ics], { type: "text/calendar" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "home-vault-reminders.ics";
+  a.click();
+  URL.revokeObjectURL(a.href);
+  $("formHint").textContent = `已导出 ${dated.length} 条提醒，导入手机日历即可（物品变更后重新导出）`;
+};
+
+// ---- Notifications when the app is opened ----
+function checkNotify() {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const today = new Date().toISOString().slice(0, 10);
+  if (localStorage.getItem("home-vault-notified") === today) return;
+  const due = items.filter(it => {
+    const d = daysLeft(it.date);
+    return d !== null && d <= 7;
+  });
+  if (!due.length) return;
+  localStorage.setItem("home-vault-notified", today);
+  const names = due.slice(0, 3).map(it => it.name).join("、");
+  new Notification("Home Vault 到期提醒", {
+    body: `${due.length} 件物品已过期或 7 天内到期：${names}${due.length > 3 ? " 等" : ""}`,
+    icon: "icon-192.png",
+  });
+}
+$("notifyBtn").onclick = async () => {
+  if (!("Notification" in window)) {
+    $("formHint").textContent = "这个浏览器不支持通知，iPhone 请先添加到主屏幕再打开";
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  $("formHint").textContent = perm === "granted"
+    ? "通知已开启：打开应用时，如有 7 天内到期的物品会提醒（每天最多一次）。后台主动提醒请用日历导出"
+    : "通知未开启";
+  if (perm === "granted") checkNotify();
+};
+checkNotify();
+
 </script>
 </body>
 </html>

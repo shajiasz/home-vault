@@ -23,6 +23,9 @@ and when they expire. Data lives only in your browser.
 - **备份**：一键导出/导入 JSON，换设备不丢数据
 - **隐私**：数据只存浏览器 localStorage，不上传、不注册、无追踪
 - 手机友好，示例数据一键载入先体验
+- **可安装到桌面（PWA）**：安卓 Chrome 一键安装，iPhone Safari「添加到主屏幕」；离线可用
+- **到期主动提醒**：一键导出 `.ics` 导入手机日历，到期前 7 天和 1 天由日历提醒；
+  也可开启浏览器通知，打开应用时提醒 7 天内到期物品（每天最多一次）
 
 ## 为什么做这个 Why
 
@@ -33,8 +36,15 @@ and when they expire. Data lives only in your browser.
 ## 注意 Notes
 
 - 数据在浏览器本地：清除浏览器数据会丢失，请定期导出备份
-- 到期提醒是打开页面时显示的，不会在后台推送通知
+- 网页版没有服务器，后台主动推送靠日历提醒实现；物品变更后重新导出 .ics
+- 真正的后台推送需要小程序订阅消息或原生 App（见仓库讨论）
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## 更新日志 Changelog
+
+- **v0.2.0** — PWA：可安装到桌面、离线可用；.ics 日历提醒导出；
+  打开应用时的到期通知。
+- **v0.1.0** — 首版：收纳位置、到期分级、分类、搜索排序、JSON 备份。
